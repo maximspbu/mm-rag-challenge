@@ -96,7 +96,7 @@ class Pipeline:
         leave-one-document-out, чтобы не выигрывали за счёт подгонки под 40 вопросов dev."""
         dev = self.corpus.split("dev")
         fuser = self.fuser()
-        channels = [c for c in fuser.channels if c != "bge"] or fuser.channels
+        channels = fuser.channels
         has_rr = fuser.rerank is not None
         candidates = {}
         for rr in ([False, True] if has_rr else [False]):
@@ -142,7 +142,7 @@ class Pipeline:
         available = list(self.store.load_many(self.cfg.channels))
         print("готовые каналы:", available, flush=True)
         if self.cfg.rerank:
-            first = default_config([c for c in available if c != "bge"] or available, rerank=False)
+            first = default_config(available, rerank=False)
             print(f"Recall@{self.cfg.rerank_k} первой стадии на dev: {self.candidate_recall(first, self.cfg.rerank_k):.4f}")
             self.run_rerank(questions, first)
         chosen = self.select()
