@@ -4,10 +4,15 @@ __pycache__/
 .ipynb_checkpoints/
 .pytest_cache/
 .ruff_cache/
-runs/
+runs/*
+!runs/test.jsonl
+!runs/dev.jsonl
+!runs/config.json
+!runs/stats.json
+!runs/report_tables.md
 models/
 dist/
-kaggle_output/
+kaggle_output*/
 *.egg-info/
 *.npz
 *.pt

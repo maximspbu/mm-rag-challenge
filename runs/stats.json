@@ -1,0 +1,130 @@
+{
+  "bm25": {
+    "model": null,
+    "gpu": null,
+    "index_s": 0.9121886540000332,
+    "index_mib": 7.525961875915527,
+    "index_peak_vram_mib": null,
+    "search_s": 0.09693569800009527,
+    "p95_ms": 1.7604860000233202,
+    "queries": 140,
+    "search_peak_vram_mib": null,
+    "device": "cpu",
+    "load": {},
+    "peak_vram_mib": null
+  },
+  "bge": {
+    "model": "BAAI/bge-large-en-v1.5",
+    "gpu": 0,
+    "index_s": 19.226512830000047,
+    "index_mib": 1.832468032836914,
+    "index_peak_vram_mib": 845.158203125,
+    "search_s": 2.5312940499998717,
+    "p95_ms": 19.183945999998286,
+    "queries": 140,
+    "search_peak_vram_mib": 845.158203125,
+    "device": "cuda:0",
+    "load": {
+      "dtype": "torch.float16",
+      "attn_implementation": "sdpa"
+    },
+    "peak_vram_mib": 845.158203125
+  },
+  "qwen3_text": {
+    "model": "Qwen/Qwen3-Embedding-4B",
+    "gpu": 1,
+    "index_s": 1196.966026229,
+    "index_mib": 27.860177993774414,
+    "index_peak_vram_mib": 10874.11669921875,
+    "search_s": 9.793204101000129,
+    "p95_ms": 78.09542900008637,
+    "queries": 140,
+    "search_peak_vram_mib": 10874.11669921875,
+    "device": "cuda:1",
+    "load": {
+      "dtype": "torch.float16",
+      "attn_implementation": "sdpa"
+    },
+    "peak_vram_mib": 10874.11669921875
+  },
+  "tomoro": {
+    "model": "TomoroAI/tomoro-colqwen3-embed-4b",
+    "gpu": 1,
+    "index_s": 1518.8473373119998,
+    "index_mib": 668.3233299255371,
+    "index_peak_vram_mib": 11118.533203125,
+    "search_s": 10.693312294999487,
+    "p95_ms": 88.71168499990745,
+    "queries": 140,
+    "search_peak_vram_mib": 11118.533203125,
+    "device": "cuda:1",
+    "load": {
+      "dtype": "torch.float16",
+      "attn_implementation": "sdpa"
+    },
+    "peak_vram_mib": 11118.533203125
+  },
+  "qwen3vl": {
+    "model": "Qwen/Qwen3-VL-Embedding-8B",
+    "gpu": null,
+    "index_s": 2897.2699758199997,
+    "index_mib": 7.247930526733398,
+    "index_peak_vram_mib": 18968.32470703125,
+    "search_s": 13.486844407996614,
+    "p95_ms": 103.4395320002659,
+    "queries": 140,
+    "search_peak_vram_mib": 18968.32470703125,
+    "device": "cuda",
+    "load": {
+      "dtype": "torch.float16",
+      "attn_implementation": "sdpa",
+      "device_map": "auto"
+    },
+    "peak_vram_mib": 18968.32470703125
+  },
+  "colqwen25": {
+    "model": "vidore/colqwen2.5-v0.2",
+    "gpu": 0,
+    "index_s": 830.87804561,
+    "index_mib": 170.81092357635498,
+    "index_peak_vram_mib": 8013.47998046875,
+    "search_s": 15.655769079001857,
+    "p95_ms": 120.31566299992846,
+    "queries": 140,
+    "search_peak_vram_mib": 8013.47998046875,
+    "device": "cuda:0",
+    "load": {
+      "dtype": "torch.float16",
+      "attn_implementation": "sdpa"
+    },
+    "peak_vram_mib": 8013.47998046875
+  },
+  "rerank": {
+    "model": "Qwen/Qwen3-VL-Reranker-8B",
+    "k": 20,
+    "search_s": 6552.1645198530005,
+    "p95_ms": 53704.42239500062,
+    "queries": 140,
+    "peak_vram_mib": 21189.02197265625,
+    "device": "cuda",
+    "load": {
+      "dtype": "torch.float16",
+      "attn_implementation": "sdpa",
+      "device_map": "auto"
+    },
+    "first_stage_cfg": {
+      "w": {
+        "bm25": 1.0,
+        "bge": 1.0,
+        "qwen3_text": 1.0,
+        "colqwen25": 1.0,
+        "tomoro": 1.0,
+        "qwen3vl": 1.0
+      },
+      "pos": 2.0,
+      "ref": 1.0,
+      "nb": 0.0,
+      "rr": 0.0
+    }
+  }
+}
