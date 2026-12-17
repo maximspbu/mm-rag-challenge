@@ -55,6 +55,11 @@ shutil.copytree(src, CODE, dirs_exist_ok=True)
 if not os.path.exists(DATA):
     subprocess.run(["git", "clone", "--depth", "1", "{DATA_REPO}", DATA], check=True)
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", CODE + "[quant]"], check=True)
+# старый torchao из образа Kaggle ломает импорт peft (нужен ColQwen2.5)
+subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"])
+# уже посчитанные каналы (если приложены к коду) — чтобы не пересчитывать их на GPU
+if os.path.exists(CODE + "/seed_runs"):
+    shutil.copytree(CODE + "/seed_runs", "/kaggle/working/runs", dirs_exist_ok=True)
 print(subprocess.run(["nvidia-smi"], capture_output=True, text=True).stdout)"""),
         nbformat.v4.new_code_cell(f"""import subprocess, sys
 cmd = [sys.executable, "-m", "mmrag", "run", "--root", DATA, "--out", "/kaggle/working/runs"] + {extra_args.split()!r}
@@ -79,6 +84,10 @@ def push() -> None:
         src = ROOT / name
         (shutil.copytree(src, code / name, ignore=shutil.ignore_patterns("__pycache__")) if src.is_dir()
          else shutil.copy(src, code / name))
+    seed = os.environ.get("MMRAG_SEED_RUNS")  # папка runs/ с готовыми scores/ и stats.json
+    if seed:
+        shutil.copytree(Path(seed) / "scores", code / "seed_runs" / "scores")
+        shutil.copy(Path(seed) / "stats.json", code / "seed_runs" / "stats.json")
     (code / "dataset-metadata.json").write_text(json.dumps(
         {"title": "mmrag-code", "id": f"{user}/mmrag-code", "licenses": [{"name": "apache-2.0"}]}))
     exists = subprocess.run([KAGGLE, "datasets", "status", f"{user}/mmrag-code"], capture_output=True).returncode == 0

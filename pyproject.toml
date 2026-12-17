@@ -37,6 +37,8 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+# файлы курса оставлены как есть
+extend-exclude = ["baseline.py", "baseline.ipynb", "challenge.py", "evaluate.py", "submit.py", "tests/test_baseline.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

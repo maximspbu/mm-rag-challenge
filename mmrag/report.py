@@ -11,13 +11,13 @@ def experiment_configs(available: list[str], has_rr: bool, final: dict) -> dict[
     struct = {"pos": 2.0, "ref": 1.0}
     out = {}
     single = lambda ch: {"w": {ch: 1.0}}  # noqa: E731
-    for ch in ("bge", "bm25", "qwen3_text", "colqwen25", "tomoro", "qwen3vl"):
+    for ch in ("bge", "bm25", "qwen3_text", "colqwen25", "tomoro", "colqwen35", "qwen3vl"):
         if ch in available:
             out[f"только {ch}" + (" (baseline)" if ch == "bge" else "")] = single(ch)
     if {"bm25", "bge"} <= set(available):
         out["BM25 + BGE"] = {"w": {"bm25": 1.0, "bge": 1.0}}
     text = [c for c in ("bm25", "qwen3_text") if c in available]
-    vis = [c for c in ("colqwen25", "tomoro", "qwen3vl") if c in available]
+    vis = [c for c in ("colqwen25", "tomoro", "colqwen35", "qwen3vl") if c in available]
     if text:
         out["текст: " + " + ".join(text)] = {"w": {c: 1.0 for c in text}}
     if vis:

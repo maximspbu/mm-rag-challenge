@@ -1,7 +1,8 @@
 """Визуальные каналы по картинке страницы.
 
-* ``colqwen25``, ``tomoro`` — late interaction (ColPali-подход): эмбеддинг на каждый патч страницы и токен
-  вопроса, оценка MaxSim. Модели: vidore/colqwen2.5-v0.2, TomoroAI/tomoro-colqwen3-embed-4b.
+* ``colqwen25``, ``tomoro``, ``colqwen35`` — late interaction (ColPali-подход): эмбеддинг на каждый патч страницы и токен
+  вопроса, оценка MaxSim. Модели: vidore/colqwen2.5-v0.2,
+  TomoroAI/tomoro-colqwen3-embed-4b, athrael-soju/colqwen3.5-4.5B-v3.
 * ``qwen3vl`` — Qwen3-VL-Embedding: один вектор на страницу из картинки и OCR вместе.
 """
 
@@ -66,6 +67,10 @@ class ColQwen25Channel(MultiVectorChannel):
 
 class TomoroChannel(MultiVectorChannel):
     name = "tomoro"
+
+
+class ColQwen35Channel(MultiVectorChannel):
+    name = "colqwen35"
 
 
 class Qwen3VLChannel(Channel):

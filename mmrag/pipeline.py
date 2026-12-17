@@ -127,6 +127,15 @@ class Pipeline:
         print(f"{self.cfg.out / f'{split}.jsonl'}: {len(rows)} вопросов", flush=True)
         return ranked
 
+    def first_stage_for_rerank(self, channels) -> dict:
+        """Кандидаты для reranker'а: из равных и подобранных весов берём конфигурацию с большим Recall@K на dev."""
+        dev = self.corpus.split("dev")
+        options = [default_config(channels), coordinate_ascent(self.fuser(with_rerank=False), dev, channels)]
+        recalls = [self.candidate_recall(c, self.cfg.rerank_k) for c in options]
+        print(f"Recall@{self.cfg.rerank_k} первой стадии на dev: равные {recalls[0]:.4f}, подобранные {recalls[1]:.4f}",
+              flush=True)
+        return options[int(recalls[1] > recalls[0])]
+
     def candidate_recall(self, cfg: dict, k: int) -> float:
         """Recall@K первой стадии на dev — потолок для reranker'а."""
         dev = self.corpus.split("dev")
@@ -142,8 +151,7 @@ class Pipeline:
         available = list(self.store.load_many(self.cfg.channels))
         print("готовые каналы:", available, flush=True)
         if self.cfg.rerank:
-            first = default_config(available, rerank=False)
-            print(f"Recall@{self.cfg.rerank_k} первой стадии на dev: {self.candidate_recall(first, self.cfg.rerank_k):.4f}")
+            first = self.first_stage_for_rerank(available)
             self.run_rerank(questions, first)
         chosen = self.select()
         self.predict("dev", chosen["cfg"])
