@@ -1,0 +1,50 @@
+"""Конфигурация запуска: пути, каналы, модели. Значения по умолчанию переопределяются из CLI/окружения."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+DEFAULT_MODELS = {
+    "bge": "BAAI/bge-large-en-v1.5",
+    "qwen3_text": "Qwen/Qwen3-Embedding-4B",
+    "colqwen25": "vidore/colqwen2.5-v0.2",
+    "tomoro": "TomoroAI/tomoro-colqwen3-embed-4b",
+    "qwen3vl": "Qwen/Qwen3-VL-Embedding-8B",
+    "rerank": "Qwen/Qwen3-VL-Reranker-8B",
+}
+DEFAULT_CHANNELS = ("bm25", "bge", "qwen3_text", "colqwen25", "tomoro", "qwen3vl")
+
+
+@dataclass
+class Config:
+    root: Path = Path(".")
+    out: Path = Path("runs")
+    channels: tuple[str, ...] = DEFAULT_CHANNELS
+    rerank: bool = True
+    rerank_k: int = 20
+    vis_long_side: int = 1280  # страницы ~612x792 px — подтягиваем до 1280 по длинной стороне
+    models: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_MODELS))
+    force: tuple[str, ...] = ()  # каналы, которые пересчитать, даже если есть кэш
+    parallel_gpus: bool = True  # малые модели — по одной на GPU параллельно
+
+    @property
+    def data(self) -> Path:
+        return self.root / "data"
+
+    @property
+    def scores_dir(self) -> Path:
+        return self.out / "scores"
+
+    @property
+    def index_dir(self) -> Path:
+        return self.out / "index"
+
+    def model(self, name: str) -> str:
+        return os.environ.get(f"MMRAG_MODEL_{name.upper()}", self.models[name])
+
+    def prepare(self) -> Config:
+        for path in (self.out, self.scores_dir, self.index_dir):
+            path.mkdir(parents=True, exist_ok=True)
+        return self

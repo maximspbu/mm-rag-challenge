@@ -1,0 +1,12 @@
+"""Реестр каналов первой стадии."""
+
+from .base import Channel
+from .bm25 import BM25Channel
+from .dense_text import BGEChannel, Qwen3TextChannel
+from .visual import ColQwen25Channel, Qwen3VLChannel, TomoroChannel
+
+REGISTRY: dict[str, type[Channel]] = {
+    c.name: c for c in (BM25Channel, BGEChannel, Qwen3TextChannel, ColQwen25Channel, TomoroChannel, Qwen3VLChannel)
+}
+
+__all__ = ["Channel", "REGISTRY"]

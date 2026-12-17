@@ -1,0 +1,114 @@
+"""Визуальные каналы по картинке страницы.
+
+* ``colqwen25``, ``tomoro`` — late interaction (ColPali-подход): эмбеддинг на каждый патч страницы и токен
+  вопроса, оценка MaxSim. Модели: vidore/colqwen2.5-v0.2, TomoroAI/tomoro-colqwen3-embed-4b.
+* ``qwen3vl`` — Qwen3-VL-Embedding: один вектор на страницу из картинки и OCR вместе.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+
+from ..data import page_text
+from ..runtime import load_model
+from .base import Channel
+
+
+class MultiVectorChannel(Channel):
+    index_suffix = ".pt"
+    batch_size = 4
+
+    def load_model(self) -> None:
+        from sentence_transformers import MultiVectorEncoder
+
+        self.model, self.device, self.load_info = load_model(
+            MultiVectorEncoder, self.model_id, gpu=self.gpu, trust_remote_code=True)
+
+    def build_index(self) -> None:
+        import torch
+
+        self.index = {}
+        for doc, pages in self.corpus.doc_pages.items():
+            embs = []
+            for i in range(0, len(pages), self.batch_size):
+                imgs = [self.corpus.image(p, self.cfg.vis_long_side) for p in pages[i : i + self.batch_size]]
+                with torch.inference_mode():
+                    out = self.model.encode_document(imgs, batch_size=self.batch_size)
+                embs.extend(e.to("cpu", torch.float16) for e in out)
+            self.index[doc] = embs
+            print(f"{self.name}: {doc} {len(embs)} стр.", flush=True)
+
+    def save_index(self, path: Path) -> None:
+        import torch
+
+        torch.save(self.index, path)
+
+    def load_index(self, path: Path) -> None:
+        import torch
+
+        self.index = torch.load(path)
+
+    def score(self, q: dict) -> np.ndarray:
+        import torch
+
+        with torch.inference_mode():
+            qe = self.model.encode_query([q["question"]])
+            ref = qe[0]
+            de = [e.to(ref.device, ref.dtype) for e in self.index[q["doc_id"]]]
+            return self.model.similarity(qe, de)[0].float().cpu().numpy()
+
+
+class ColQwen25Channel(MultiVectorChannel):
+    name = "colqwen25"
+
+
+class TomoroChannel(MultiVectorChannel):
+    name = "tomoro"
+
+
+class Qwen3VLChannel(Channel):
+    name = "qwen3vl"
+    big = True
+    query_prompt = "Retrieve the document page (image and text) that answers the question."
+    ocr_words = 300
+
+    def load_model(self) -> None:
+        from sentence_transformers import SentenceTransformer
+
+        self.big = "8B" in self.model_id
+        self.model, self.device, self.load_info = load_model(
+            SentenceTransformer, self.model_id, big=self.big, gpu=None if self.big else self.gpu)
+
+    def build_index(self) -> None:
+        import torch
+
+        self.index = {}
+        for doc, pages in self.corpus.doc_pages.items():
+            rows = []
+            for p in pages:
+                item = {"image": self.corpus.image(p, self.cfg.vis_long_side),
+                        "text": " ".join(page_text(p).split()[: self.ocr_words])}
+                with torch.inference_mode():
+                    e = self.model.encode([item], batch_size=1, normalize_embeddings=True, convert_to_numpy=True)[0]
+                if not np.isfinite(e).all():
+                    raise FloatingPointError("NaN в эмбеддинге страницы (переполнение fp16)")
+                rows.append(e.astype(np.float16))
+            self.index[doc] = np.stack(rows)
+            print(f"{self.name}: {doc} {len(rows)} стр.", flush=True)
+
+    def save_index(self, path: Path) -> None:
+        np.savez(path, **self.index)
+
+    def load_index(self, path: Path) -> None:
+        with np.load(path) as f:
+            self.index = {k: f[k] for k in f.files}
+
+    def score(self, q: dict) -> np.ndarray:
+        import torch
+
+        with torch.inference_mode():
+            qv = self.model.encode([q["question"]], prompt=self.query_prompt, normalize_embeddings=True,
+                                   convert_to_numpy=True)[0]
+        return self.index[q["doc_id"]].astype(np.float32) @ qv.astype(np.float32)

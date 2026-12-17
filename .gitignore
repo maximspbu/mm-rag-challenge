@@ -1,0 +1,15 @@
+.env
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+runs/
+models/
+dist/
+kaggle_output/
+*.egg-info/
+*.npz
+*.pt
+*.safetensors
+data/

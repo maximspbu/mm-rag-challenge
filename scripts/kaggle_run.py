@@ -1,0 +1,115 @@
+"""Запуск решения на Kaggle (GPU T4 ×2) из командной строки.
+
+    python scripts/kaggle_run.py push      # код → приватный датасет <user>/mmrag-code, ноутбук-обёртка → kernel
+    python scripts/kaggle_run.py status    # статус ядра
+    python scripts/kaggle_run.py output    # скачать runs/ из результатов ядра в kaggle_output/
+
+Нужен авторизованный Kaggle CLI (`kaggle auth login`). Ноутбук клонирует данные из репозитория курса,
+ставит зависимости и вызывает `python -m mmrag run`. Переменная MMRAG_ARGS передаёт доп. аргументы CLI.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import nbformat
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist" / "kaggle"
+KAGGLE = os.environ.get("KAGGLE_BIN") or shutil.which("kaggle") or str(Path(sys.executable).with_name("kaggle"))
+DATA_REPO = "https://github.com/spbuiinod2026/MMRagChallenge"
+CODE_FILES = ["mmrag", "challenge.py", "evaluate.py", "submit.py", "pyproject.toml", "README.md"]
+
+
+def kaggle(*args, capture=False):
+    print("$ kaggle", " ".join(args), flush=True)
+    res = subprocess.run([KAGGLE, *args], check=True, text=True, capture_output=capture)
+    return res.stdout if capture else None
+
+
+def username() -> str:
+    if os.environ.get("KAGGLE_USERNAME"):
+        return os.environ["KAGGLE_USERNAME"]
+    out = kaggle("config", "view", capture=True)
+    for line in out.splitlines():
+        if line.strip().startswith("- username:") or line.strip().startswith("username:"):
+            return line.split(":", 1)[1].strip()
+    raise SystemExit("Не удалось узнать имя пользователя Kaggle: задайте KAGGLE_USERNAME")
+
+
+def notebook(user: str, extra_args: str) -> nbformat.NotebookNode:
+    cells = [
+        nbformat.v4.new_markdown_cell(
+            "# MM-RAG Challenge — запуск решения\n\nКод пакета `mmrag` подключён как датасет `mmrag-code`. "
+            "Ноутбук только запускает CLI; вся логика — в пакете."),
+        nbformat.v4.new_code_cell(f"""import os, shutil, subprocess, sys
+CODE = "/kaggle/working/code"
+DATA = "/kaggle/working/MMRagChallenge"
+src = next(p for p in ["/kaggle/input/mmrag-code", "/kaggle/input/datasets/{user}/mmrag-code"] if os.path.exists(p))
+shutil.copytree(src, CODE, dirs_exist_ok=True)
+if not os.path.exists(DATA):
+    subprocess.run(["git", "clone", "--depth", "1", "{DATA_REPO}", DATA], check=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", CODE + "[quant]"], check=True)
+print(subprocess.run(["nvidia-smi"], capture_output=True, text=True).stdout)"""),
+        nbformat.v4.new_code_cell(f"""import subprocess, sys
+cmd = [sys.executable, "-m", "mmrag", "run", "--root", DATA, "--out", "/kaggle/working/runs"] + {extra_args.split()!r}
+proc = subprocess.run(cmd, cwd=CODE)
+print("exit code", proc.returncode)"""),
+        nbformat.v4.new_code_cell("print(open('/kaggle/working/runs/report_tables.md').read())"),
+        nbformat.v4.new_code_cell("""import shutil
+shutil.rmtree("/kaggle/working/runs/index", ignore_errors=True)  # индексы большие и не нужны в выдаче
+shutil.rmtree("/kaggle/working/MMRagChallenge", ignore_errors=True)
+shutil.rmtree("/kaggle/working/code", ignore_errors=True)"""),
+    ]
+    return nbformat.v4.new_notebook(cells=cells, metadata={"kernelspec": {"name": "python3", "display_name": "Python 3",
+                                                                           "language": "python"}})
+
+
+def push() -> None:
+    user = username()
+    code = DIST / "code"
+    shutil.rmtree(DIST, ignore_errors=True)
+    code.mkdir(parents=True)
+    for name in CODE_FILES:
+        src = ROOT / name
+        (shutil.copytree(src, code / name, ignore=shutil.ignore_patterns("__pycache__")) if src.is_dir()
+         else shutil.copy(src, code / name))
+    (code / "dataset-metadata.json").write_text(json.dumps(
+        {"title": "mmrag-code", "id": f"{user}/mmrag-code", "licenses": [{"name": "apache-2.0"}]}))
+    exists = subprocess.run([KAGGLE, "datasets", "status", f"{user}/mmrag-code"], capture_output=True).returncode == 0
+    if exists:
+        kaggle("datasets", "version", "-p", str(code), "-m", "update", "-r", "zip", "-q")
+    else:
+        kaggle("datasets", "create", "-p", str(code), "-r", "zip", "-q")
+    kernel = DIST / "kernel"
+    kernel.mkdir()
+    nbformat.write(notebook(user, os.environ.get("MMRAG_ARGS", "")), kernel / "run.ipynb")
+    (kernel / "kernel-metadata.json").write_text(json.dumps({
+        "id": f"{user}/mmrag-run", "title": "mmrag-run", "code_file": "run.ipynb", "language": "python",
+        "kernel_type": "notebook", "is_private": True, "enable_gpu": True, "enable_internet": True,
+        "machine_shape": os.environ.get("KAGGLE_MACHINE", "NvidiaTeslaT4"),
+        "dataset_sources": [f"{user}/mmrag-code"], "competition_sources": [], "kernel_sources": []}, indent=2))
+    kaggle("kernels", "push", "-p", str(kernel))
+
+
+def main() -> None:
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "push"
+    if cmd == "push":
+        push()
+    elif cmd == "status":
+        kaggle("kernels", "status", f"{username()}/mmrag-run")
+    elif cmd == "output":
+        out = ROOT / "kaggle_output"
+        out.mkdir(exist_ok=True)
+        kaggle("kernels", "output", f"{username()}/mmrag-run", "-p", str(out), "-o")
+    else:
+        raise SystemExit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

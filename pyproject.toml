@@ -1,0 +1,43 @@
+[project]
+name = "mmrag"
+version = "1.0.0"
+description = "MM-RAG Challenge: гибридный мультимодальный поиск страниц (BM25 + текстовые и визуальные эмбеддинги + VLM-reranker)"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pillow>=10",
+    "torch>=2.5",
+    "torchvision",
+    "transformers>=5.3,<6",
+    "sentence-transformers>=6.3",
+    "accelerate>=1.2",
+    "qwen-vl-utils>=0.0.14",
+    "httpx==0.28.1",
+    "python-dotenv==1.2.4",
+]
+
+[project.optional-dependencies]
+quant = ["bitsandbytes>=0.45"]  # 8B-модели в 8/4 бита на одной T4
+dev = ["pytest>=8", "ruff>=0.8", "nbformat>=5"]
+
+[project.scripts]
+mmrag = "mmrag.cli:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["mmrag", "mmrag.channels"]
+py-modules = ["challenge", "evaluate"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "E731"]
