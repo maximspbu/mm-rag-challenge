@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import nbformat
@@ -75,6 +76,19 @@ shutil.rmtree("/kaggle/working/code", ignore_errors=True)"""),
                                                                            "language": "python"}})
 
 
+def wait_dataset_ready(ref: str, timeout_s: int = 900) -> None:
+    """Ядро монтирует последнюю *готовую* версию датасета — ждём, пока новая версия обработается."""
+    deadline = time.time() + timeout_s
+    time.sleep(10)
+    while time.time() < deadline:
+        status = kaggle("datasets", "status", ref, capture=True).strip().splitlines()[-1]
+        print("датасет:", status, flush=True)
+        if status == "ready":
+            return
+        time.sleep(15)
+    raise SystemExit(f"датасет {ref} не стал ready за {timeout_s} с")
+
+
 def push() -> None:
     user = username()
     code = DIST / "code"
@@ -95,6 +109,7 @@ def push() -> None:
         kaggle("datasets", "version", "-p", str(code), "-m", "update", "-r", "zip", "-q")
     else:
         kaggle("datasets", "create", "-p", str(code), "-r", "zip", "-q")
+    wait_dataset_ready(f"{user}/mmrag-code")
     kernel = DIST / "kernel"
     kernel.mkdir()
     nbformat.write(notebook(user, os.environ.get("MMRAG_ARGS", "")), kernel / "run.ipynb")
