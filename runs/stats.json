@@ -126,5 +126,25 @@
       "nb": 0.0,
       "rr": 0.0
     }
+  },
+  "tomoro8b": {
+    "model": "TomoroAI/tomoro-colqwen3-embed-8b",
+    "gpu": null,
+    "index_s": 2108.641876605,
+    "index_mib": 668.3312129974365,
+    "index_peak_vram_mib": 21731.72900390625,
+    "search_s": 14.683852935998402,
+    "p95_ms": 116.4298849998886,
+    "queries": 140,
+    "search_peak_vram_mib": 21731.72900390625,
+    "device": "cuda",
+    "load": {
+      "dtype": "torch.float16",
+      "attn_implementation": "sdpa",
+      "device_map": "auto",
+      "mixed_dtype_modules": "0",
+      "pinned_heads": "1"
+    },
+    "peak_vram_mib": 21731.72900390625
   }
 }
