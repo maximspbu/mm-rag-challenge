@@ -152,3 +152,16 @@ def test_reorder_top_keeps_membership():
     out = reorder_top(first, rr, 5.0)
     assert set(rank_pages(out)) == {0, 1, 2, 3, 4}
     assert rank_pages(out)[0] == 4
+
+
+def test_pin_heads_to_input_device_hooks_projection_only():
+    import torch
+
+    from mmrag.runtime import pin_heads_to_input_device
+
+    model = torch.nn.Sequential()
+    model.add_module("body", torch.nn.Linear(4, 4))
+    model.add_module("embedding_proj_layer", torch.nn.Linear(4, 2))
+    assert pin_heads_to_input_device(model) == 0  # одна карта или CPU — ничего не трогаем
+    assert pin_heads_to_input_device(model, target=torch.device("cpu")) == 1
+    assert model(torch.ones(1, 4)).device.type == "cpu"

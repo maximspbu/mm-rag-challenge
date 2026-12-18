@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from ..data import page_text
-from ..runtime import align_mixed_dtypes, load_model
+from ..runtime import align_mixed_dtypes, load_model, pin_heads_to_input_device
 from .base import Channel
 
 
@@ -28,6 +28,7 @@ class MultiVectorChannel(Channel):
             MultiVectorEncoder, self.model_id, big=self.big, gpu=None if self.big else self.gpu, trust_remote_code=True
         )
         self.load_info["mixed_dtype_modules"] = str(align_mixed_dtypes(self.model))
+        self.load_info["pinned_heads"] = str(pin_heads_to_input_device(self.model))
 
     def build_index(self) -> None:
         import torch

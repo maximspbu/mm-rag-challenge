@@ -151,6 +151,38 @@ def align_mixed_dtypes(model) -> int:
     return n
 
 
+
+HEAD_MODULES = ("embedding_proj_layer", "custom_text_proj")
+
+
+def pin_heads_to_input_device(model, target=None) -> int:
+    """При раскладке модели на несколько GPU переносит выход проекционной головы на устройство входа.
+
+    Нужно для Tomoro 8B на двух T4: голова оказывается на cuda:1, а `attention_mask` остаётся на cuda:0,
+    и код модели падает на `embeddings * attention_mask`. Возвращает число модулей с хуками.
+    """
+    import torch
+
+    if target is None:
+        devices = {p.device for p in model.parameters() if p.device.type == "cuda"}
+        if len(devices) < 2:
+            return 0
+        target = next(p.device for p in model.parameters())
+
+    def move(out):
+        if torch.is_tensor(out):
+            return out.to(target)
+        if isinstance(out, tuple):
+            return tuple(move(o) for o in out)
+        return out
+
+    n = 0
+    for name, module in model.named_modules():
+        if name.rsplit(".", 1)[-1] in HEAD_MODULES:
+            module.register_forward_hook(lambda m, a, out: move(out))
+            n += 1
+    return n
+
 class Timer:
     """Секундомер с синхронизацией CUDA: время GPU-работы учитывается целиком."""
 
