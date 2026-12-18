@@ -2,7 +2,7 @@
 
 * ``colqwen25``, ``tomoro``, ``colqwen35`` — late interaction (ColPali-подход): эмбеддинг на каждый патч страницы и токен
   вопроса, оценка MaxSim. Модели: vidore/colqwen2.5-v0.2,
-  TomoroAI/tomoro-colqwen3-embed-4b, athrael-soju/colqwen3.5-4.5B-v3.
+  TomoroAI/tomoro-colqwen3-embed-4b, athrael-soju/colqwen3.5-4.5B-v3; ``tomoro8b`` — TomoroAI/tomoro-colqwen3-embed-8b.
 * ``qwen3vl`` — Qwen3-VL-Embedding: один вектор на страницу из картинки и OCR вместе.
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from ..data import page_text
-from ..runtime import load_model
+from ..runtime import align_mixed_dtypes, load_model
 from .base import Channel
 
 
@@ -25,7 +25,9 @@ class MultiVectorChannel(Channel):
         from sentence_transformers import MultiVectorEncoder
 
         self.model, self.device, self.load_info = load_model(
-            MultiVectorEncoder, self.model_id, gpu=self.gpu, trust_remote_code=True)
+            MultiVectorEncoder, self.model_id, big=self.big, gpu=None if self.big else self.gpu, trust_remote_code=True
+        )
+        self.load_info["mixed_dtype_modules"] = str(align_mixed_dtypes(self.model))
 
     def build_index(self) -> None:
         import torch
@@ -37,7 +39,10 @@ class MultiVectorChannel(Channel):
                 imgs = [self.corpus.image(p, self.cfg.vis_long_side) for p in pages[i : i + self.batch_size]]
                 with torch.inference_mode():
                     out = self.model.encode_document(imgs, batch_size=self.batch_size)
-                embs.extend(e.to("cpu", torch.float16) for e in out)
+                for e in out:
+                    if not torch.isfinite(e).all():
+                        raise FloatingPointError(f"NaN/inf в эмбеддинге страницы {doc} (переполнение fp16)")
+                    embs.append(e.to("cpu", torch.float16))
             self.index[doc] = embs
             print(f"{self.name}: {doc} {len(embs)} стр.", flush=True)
 
@@ -73,6 +78,11 @@ class ColQwen35Channel(MultiVectorChannel):
     name = "colqwen35"
 
 
+class Tomoro8BChannel(MultiVectorChannel):
+    name = "tomoro8b"
+    big = True
+
+
 class Qwen3VLChannel(Channel):
     name = "qwen3vl"
     big = True
@@ -84,7 +94,8 @@ class Qwen3VLChannel(Channel):
 
         self.big = "8B" in self.model_id
         self.model, self.device, self.load_info = load_model(
-            SentenceTransformer, self.model_id, big=self.big, gpu=None if self.big else self.gpu)
+            SentenceTransformer, self.model_id, big=self.big, gpu=None if self.big else self.gpu
+        )
 
     def build_index(self) -> None:
         import torch
@@ -93,8 +104,10 @@ class Qwen3VLChannel(Channel):
         for doc, pages in self.corpus.doc_pages.items():
             rows = []
             for p in pages:
-                item = {"image": self.corpus.image(p, self.cfg.vis_long_side),
-                        "text": " ".join(page_text(p).split()[: self.ocr_words])}
+                item = {
+                    "image": self.corpus.image(p, self.cfg.vis_long_side),
+                    "text": " ".join(page_text(p).split()[: self.ocr_words]),
+                }
                 with torch.inference_mode():
                     e = self.model.encode([item], batch_size=1, normalize_embeddings=True, convert_to_numpy=True)[0]
                 if not np.isfinite(e).all():
@@ -114,6 +127,7 @@ class Qwen3VLChannel(Channel):
         import torch
 
         with torch.inference_mode():
-            qv = self.model.encode([q["question"]], prompt=self.query_prompt, normalize_embeddings=True,
-                                   convert_to_numpy=True)[0]
+            qv = self.model.encode(
+                [q["question"]], prompt=self.query_prompt, normalize_embeddings=True, convert_to_numpy=True
+            )[0]
         return self.index[q["doc_id"]].astype(np.float32) @ qv.astype(np.float32)

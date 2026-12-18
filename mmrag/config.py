@@ -12,10 +12,11 @@ DEFAULT_MODELS = {
     "colqwen25": "vidore/colqwen2.5-v0.2",
     "tomoro": "TomoroAI/tomoro-colqwen3-embed-4b",
     "colqwen35": "athrael-soju/colqwen3.5-4.5B-v3",
+    "tomoro8b": "TomoroAI/tomoro-colqwen3-embed-8b",
     "qwen3vl": "Qwen/Qwen3-VL-Embedding-8B",
     "rerank": "Qwen/Qwen3-VL-Reranker-8B",
 }
-DEFAULT_CHANNELS = ("bm25", "bge", "qwen3_text", "colqwen25", "tomoro", "colqwen35", "qwen3vl")
+DEFAULT_CHANNELS = ("bm25", "bge", "qwen3_text", "colqwen25", "tomoro", "colqwen35", "tomoro8b", "qwen3vl")
 
 
 @dataclass

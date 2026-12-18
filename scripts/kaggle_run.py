@@ -1,5 +1,6 @@
 """Запуск решения на Kaggle (GPU T4 ×2) из командной строки.
 
+    python scripts/kaggle_run.py build     # только собрать код и ноутбук в runs/kaggle/dist/ (проверка без отправки)
     python scripts/kaggle_run.py push      # код → приватный датасет <user>/mmrag-code, ноутбук-обёртка → kernel
     python scripts/kaggle_run.py status    # статус ядра
     python scripts/kaggle_run.py output    # скачать runs/ из результатов ядра в runs/kaggle/output/
@@ -62,7 +63,9 @@ subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"]
 # уже посчитанные каналы (если приложены к коду) — чтобы не пересчитывать их на GPU
 if os.path.exists(CODE + "/seed_runs"):
     shutil.copytree(CODE + "/seed_runs", "/kaggle/working/runs", dirs_exist_ok=True)
-print(subprocess.run(["nvidia-smi"], capture_output=True, text=True).stdout)"""),
+print(subprocess.run(["nvidia-smi"], capture_output=True, text=True).stdout)
+from importlib.metadata import version
+print({{p: version(p) for p in ["torch", "transformers", "sentence-transformers", "peft", "accelerate"]}})"""),
         nbformat.v4.new_code_cell(f"""import subprocess, sys
 cmd = [sys.executable, "-m", "mmrag", "run", "--root", DATA, "--out", "/kaggle/working/runs"] + {extra_args.split()!r}
 proc = subprocess.run(cmd, cwd=CODE)
@@ -90,9 +93,9 @@ def wait_dataset_ready(ref: str, timeout_s: int = 900) -> None:
     raise SystemExit(f"датасет {ref} не стал ready за {timeout_s} с")
 
 
-def push() -> None:
-    user = username()
-    code = DIST / "code"
+def build(user: str) -> tuple[Path, Path]:
+    """Собирает в runs/kaggle/dist/ код (для датасета) и ноутбук-обёртку (для ядра)."""
+    code, kernel = DIST / "code", DIST / "kernel"
     shutil.rmtree(DIST, ignore_errors=True)
     code.mkdir(parents=True)
     for name in CODE_FILES:
@@ -105,13 +108,6 @@ def push() -> None:
         shutil.copy(Path(seed) / "stats.json", code / "seed_runs" / "stats.json")
     (code / "dataset-metadata.json").write_text(json.dumps(
         {"title": "mmrag-code", "id": f"{user}/mmrag-code", "licenses": [{"name": "apache-2.0"}]}))
-    exists = subprocess.run([KAGGLE, "datasets", "status", f"{user}/mmrag-code"], capture_output=True).returncode == 0
-    if exists:
-        kaggle("datasets", "version", "-p", str(code), "-m", "update", "-r", "zip", "-q")
-    else:
-        kaggle("datasets", "create", "-p", str(code), "-r", "zip", "-q")
-    wait_dataset_ready(f"{user}/mmrag-code")
-    kernel = DIST / "kernel"
     kernel.mkdir()
     nbformat.write(notebook(user, os.environ.get("MMRAG_ARGS", "")), kernel / "run.ipynb")
     (kernel / "kernel-metadata.json").write_text(json.dumps({
@@ -119,18 +115,33 @@ def push() -> None:
         "kernel_type": "notebook", "is_private": True, "enable_gpu": True, "enable_internet": True,
         "machine_shape": os.environ.get("KAGGLE_MACHINE", "NvidiaTeslaT4"),
         "dataset_sources": [f"{user}/mmrag-code"], "competition_sources": [], "kernel_sources": []}, indent=2))
+    return code, kernel
+
+
+def push() -> None:
+    user = username()
+    code, kernel = build(user)
+    exists = subprocess.run([KAGGLE, "datasets", "status", f"{user}/mmrag-code"], capture_output=True).returncode == 0
+    if exists:
+        kaggle("datasets", "version", "-p", str(code), "-m", "update", "-r", "zip", "-q")
+    else:
+        kaggle("datasets", "create", "-p", str(code), "-r", "zip", "-q")
+    wait_dataset_ready(f"{user}/mmrag-code")
     kaggle("kernels", "push", "-p", str(kernel))
 
 
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "push"
-    if cmd == "push":
+    if cmd == "build":
+        code, kernel = build(os.environ.get("KAGGLE_USERNAME", "user"))
+        print(f"собрано: {code}, {kernel}")
+    elif cmd == "push":
         push()
     elif cmd == "status":
         kaggle("kernels", "status", f"{username()}/mmrag-run")
     elif cmd == "output":
         out = KAGGLE_DIR / "output"
-        out.mkdir(exist_ok=True)
+        out.mkdir(parents=True, exist_ok=True)
         kaggle("kernels", "output", f"{username()}/mmrag-run", "-p", str(out), "-o")
     else:
         raise SystemExit(__doc__)

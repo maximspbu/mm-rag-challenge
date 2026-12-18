@@ -105,6 +105,52 @@ def load_model(cls, model_id: str, big: bool = False, gpu: int | None = None, **
     raise last
 
 
+def align_mixed_dtypes(model) -> int:
+    """Модулям, чьи веса не в основном dtype модели, приводит вход к их dtype, а выход — обратно к dtype входа.
+
+    Нужно для ColQwen3.5 на T4: при загрузке в fp16 веса линейного внимания (Gated DeltaNet) остаются в fp32,
+    а вход приходит в fp16 — `F.linear` падает с «Half != float». Возвращает число модулей с хуками.
+    """
+    from collections import Counter
+
+    import torch
+
+    sizes = Counter()
+    for p in model.parameters():
+        sizes[p.dtype] += p.numel()
+    if len(sizes) < 2:
+        return 0
+    main = sizes.most_common(1)[0][0]
+
+    def cast(x, dtype):
+        return x.to(dtype) if torch.is_tensor(x) and x.is_floating_point() and x.dtype != dtype else x
+
+    def pre_hook(module, args, kwargs):
+        first = next((a for a in list(args) + list(kwargs.values()) if torch.is_tensor(a) and a.is_floating_point()),
+                     None)
+        module._mmrag_in_dtype = None if first is None else first.dtype
+        dtype = module._mmrag_own_dtype
+        return tuple(cast(a, dtype) for a in args), {k: cast(v, dtype) for k, v in kwargs.items()}
+
+    def post_hook(module, args, kwargs, out):
+        back = module._mmrag_in_dtype
+        if back is None:
+            return out
+        if isinstance(out, tuple):
+            return tuple(cast(o, back) for o in out)
+        return cast(out, back)
+
+    n = 0
+    for module in model.modules():
+        own = [p for p in module.parameters(recurse=False) if p.is_floating_point()]
+        if own and own[0].dtype != main:
+            module._mmrag_own_dtype = own[0].dtype
+            module.register_forward_pre_hook(pre_hook, with_kwargs=True)
+            module.register_forward_hook(post_hook, with_kwargs=True)
+            n += 1
+    return n
+
+
 class Timer:
     """Секундомер с синхронизацией CUDA: время GPU-работы учитывается целиком."""
 

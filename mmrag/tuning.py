@@ -12,7 +12,8 @@ from .evaluation import evaluate, objective
 from .fusion import Fuser
 
 GRID = {"w": [0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0], "pos": [0.0, 1.0, 2.0, 4.0], "ref": [0.0, 0.5, 1.0, 2.0],
-        "nb": [0.0, 0.15, 0.3], "rr": [0.0, 0.5, 1.0, 2.0, 3.0, 5.0]}
+        "nb": [0.0, 0.15, 0.3], "cap": [0.0, 0.5, 1.0, 2.0],
+        "sec": [0.0, 0.5, 1.0, 2.0], "cut": [0.0, 1.0, 4.0], "rr": [0.0, 0.5, 1.0, 2.0, 3.0, 5.0]}
 
 
 def default_config(channels, rerank: bool = False) -> dict:
@@ -26,7 +27,7 @@ def score(fuser: Fuser, questions, cfg) -> float:
 def coordinate_ascent(fuser: Fuser, questions, channels, rerank: bool = False, start=None, rounds: int = 3) -> dict:
     cfg = copy.deepcopy(start) if start else default_config(channels, rerank)
     best = score(fuser, questions, cfg)
-    keys = [("w", c) for c in channels] + [("pos",), ("ref",), ("nb",)] + ([("rr",)] if rerank else [])
+    keys = [("w", c) for c in channels] + [("pos",), ("ref",), ("cap",), ("sec",), ("cut",), ("nb",)] + ([("rr",)] if rerank else [])
     for _ in range(rounds):
         improved = False
         for key in keys:

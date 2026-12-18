@@ -8,7 +8,7 @@ dependencies = [
     "pillow>=10",
     "torch>=2.5",
     "torchvision",
-    "transformers>=5.3,<6",
+    "transformers>=5.15,<6",  # ColQwen2.5: на <5.15 веса LoRA-адаптера тихо случайные
     "sentence-transformers>=6.3",
     "accelerate>=1.2",
     "qwen-vl-utils>=0.0.14",

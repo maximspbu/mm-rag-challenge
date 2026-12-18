@@ -7,7 +7,7 @@ from evaluate import metrics as course_metrics
 from mmrag.channels.bm25 import BM25
 from mmrag.data import Corpus, page_chunks, page_text
 from mmrag.evaluation import evaluate, question_metrics
-from mmrag.features import StructureFeatures, printed_page_number, referenced_numbers
+from mmrag.features import StructureFeatures, printed_page_number, referenced_numbers, section_refs
 from mmrag.fusion import Fuser, apply_rerank, rank_pages, zscore
 from mmrag.text import query_tokens, tokenize
 from mmrag.tuning import coordinate_ascent, default_config, leave_one_doc_out
@@ -67,11 +67,19 @@ def test_printed_page_number():
 
 def test_structure_features(corpus):
     feats = StructureFeatures(corpus)
-    pos, ref = feats(corpus.questions[1])
+    f = feats(corpus.questions[1])
+    pos, ref = f["pos"], f["ref"]
     assert pos[2] == 1.0  # «page three» → page_id 2 (и напечатанный номер 3)
     assert ref.tolist() == [0, 0, 1, 0]  # подпись «Figure 3»
-    _, ref_t = feats(corpus.questions[0])
-    assert ref_t.tolist() == [0, 1, 0, 0]
+    assert feats(corpus.questions[0])["ref"].tolist() == [0, 1, 0, 0]
+
+
+def test_section_refs():
+    assert section_refs("How many quizzes are there in units 4, 5, and 6 combined?") == [
+        ("unit", 4), ("unit", 5), ("unit", 6)]
+    assert section_refs("what are the names of Unit 1 and Unit 2?") == [("unit", 1), ("unit", 2)]
+    assert section_refs("What is in chapter two?") == [("chapter", 2)]
+    assert section_refs("chapters 2-4") == [("chapter", 2), ("chapter", 3), ("chapter", 4)]
 
 
 def test_bm25_prefers_matching_page():
@@ -114,3 +122,33 @@ def test_fusion_and_tuning(corpus):
     assert cfg["w"]["good"] > 0
     assert default_config(["a"], rerank=True)["rr"] > 0
     assert leave_one_doc_out(fuser, dev, ["good", "noise"])["all"]["count"] == 2
+
+
+def test_align_mixed_dtypes_fixes_fp32_island():
+    import torch
+
+    from mmrag.runtime import align_mixed_dtypes
+
+    model = torch.nn.Sequential(torch.nn.Linear(4, 4), torch.nn.Linear(4, 4), torch.nn.Linear(4, 4)).to(torch.bfloat16)
+    model[1].float()  # как linear attention Qwen3.5, оставленное в fp32
+    x = torch.randn(2, 4, dtype=torch.bfloat16)
+    try:
+        model(x)
+        raise AssertionError("ожидалась ошибка dtype")
+    except RuntimeError:
+        pass
+    assert align_mixed_dtypes(model) == 1
+    y = model(x)
+    assert y.dtype == torch.bfloat16 and torch.isfinite(y.float()).all()
+
+
+def test_reorder_top_keeps_membership():
+    import numpy as np
+
+    from mmrag.fusion import rank_pages, reorder_top
+
+    first = np.array([9.0, 8, 7, 6, 5, 4, 3])
+    rr = np.array([0.0, 0, 0, 0, 10, 100, np.nan])  # страница 5 вне top-5 не должна попасть в выдачу
+    out = reorder_top(first, rr, 5.0)
+    assert set(rank_pages(out)) == {0, 1, 2, 3, 4}
+    assert rank_pages(out)[0] == 4
