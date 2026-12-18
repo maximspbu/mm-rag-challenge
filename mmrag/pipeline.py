@@ -6,7 +6,7 @@ import json
 import threading
 import traceback
 
-from challenge import page_catalog, validate, write_jsonl
+from course.challenge import page_catalog, validate, write_jsonl
 
 from .channels import REGISTRY
 from .config import Config

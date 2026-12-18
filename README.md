@@ -30,6 +30,21 @@
 * **Без генерации.** Все модели работают только как энкодеры или скореры. Нет описаний картинок, переформулировок
   запросов и тестовой разметки.
 
+## Структура репозитория
+
+```
+mmrag/            решение: пакет с каналами, слиянием, reranker'ом и CLI (python -m mmrag)
+scripts/          вспомогательное: get_data.sh (данные курса), kaggle_run.py (прогон на Kaggle), hf_fetch.py (веса)
+tests/            тесты решения
+course/           файлы курса без изменений: baseline, challenge.py (формат), evaluate.py, submit.py, их тесты
+docs/             условия задания (TASK.md) и лицензия MMDocIR
+runs/             итог: test.jsonl (сдано в лидерборд), dev.jsonl, config.json, stats.json, report_tables.md
+REPORT.md         экспериментальный отчёт
+```
+
+Остальное в `runs/` (индексы, оценки каналов, выгрузки Kaggle) и `data/`, `models/` в git не попадают. Файлы курса
+запускаются из корня: пути к `data/`, `runs/` и `.env` в них относительные.
+
 Код (`mmrag/`):
 
 | Модуль | Что делает |
@@ -38,7 +53,7 @@
 | `text.py`, `features.py` | токенизация BM25; признаки структуры вопроса |
 | `channels/` | каналы первой стадии: общий интерфейс `Channel` (индекс → поиск) и реализации |
 | `fusion.py`, `rerank.py` | слияние каналов, вторая стадия |
-| `tuning.py`, `evaluation.py` | подбор весов, leave-one-document-out, метрики (совпадают с `evaluate.py` курса) |
+| `tuning.py`, `evaluation.py` | подбор весов, leave-one-document-out, метрики (совпадают с `course/evaluate.py`) |
 | `runtime.py` | GPU: загрузка моделей с запасными режимами, замеры времени и пиковой видеопамяти |
 | `pipeline.py`, `cli.py`, `report.py` | оркестрация, командная строка, таблицы для отчёта |
 
@@ -52,8 +67,8 @@ Qwen3-VL-Reranker) в fp16 раскладываются на две T4 (`device_
 ./scripts/get_data.sh                 # данные курса → data/
 uv venv -p 3.12 && uv pip install -e ".[quant,dev]"
 python -m mmrag run          # индексы → поиск dev+test → reranker → выбор конфигурации → runs/test.jsonl + отчёт
-python evaluate.py runs/dev.jsonl
-python submit.py --check
+python course/evaluate.py runs/dev.jsonl
+python course/submit.py --check
 ```
 
 Раздельно:

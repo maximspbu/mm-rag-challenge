@@ -2,7 +2,7 @@
 
     python scripts/kaggle_run.py push      # код → приватный датасет <user>/mmrag-code, ноутбук-обёртка → kernel
     python scripts/kaggle_run.py status    # статус ядра
-    python scripts/kaggle_run.py output    # скачать runs/ из результатов ядра в kaggle_output/
+    python scripts/kaggle_run.py output    # скачать runs/ из результатов ядра в runs/kaggle/output/
 
 Нужен авторизованный Kaggle CLI (`kaggle auth login`). Ноутбук клонирует данные из репозитория курса,
 ставит зависимости и вызывает `python -m mmrag run`. Переменная MMRAG_ARGS передаёт доп. аргументы CLI.
@@ -21,10 +21,11 @@ from pathlib import Path
 import nbformat
 
 ROOT = Path(__file__).resolve().parents[1]
-DIST = ROOT / "dist" / "kaggle"
+KAGGLE_DIR = ROOT / "runs" / "kaggle"
+DIST = KAGGLE_DIR / "dist"
 KAGGLE = os.environ.get("KAGGLE_BIN") or shutil.which("kaggle") or str(Path(sys.executable).with_name("kaggle"))
 DATA_REPO = "https://github.com/spbuiinod2026/MMRagChallenge"
-CODE_FILES = ["mmrag", "challenge.py", "evaluate.py", "submit.py", "pyproject.toml", "README.md"]
+CODE_FILES = ["mmrag", "course", "pyproject.toml", "README.md"]
 
 
 def kaggle(*args, capture=False):
@@ -128,7 +129,7 @@ def main() -> None:
     elif cmd == "status":
         kaggle("kernels", "status", f"{username()}/mmrag-run")
     elif cmd == "output":
-        out = ROOT / "kaggle_output"
+        out = KAGGLE_DIR / "output"
         out.mkdir(exist_ok=True)
         kaggle("kernels", "output", f"{username()}/mmrag-run", "-p", str(out), "-o")
     else:

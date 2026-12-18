@@ -28,17 +28,17 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["mmrag", "mmrag.channels"]
-py-modules = ["challenge", "evaluate"]
+packages = ["mmrag", "mmrag.channels", "course"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "course/tests"]
+pythonpath = [".", "course"]
 
 [tool.ruff]
 line-length = 120
 target-version = "py311"
 # файлы курса оставлены как есть
-extend-exclude = ["baseline.py", "baseline.ipynb", "challenge.py", "evaluate.py", "submit.py", "tests/test_baseline.py"]
+extend-exclude = ["course"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]

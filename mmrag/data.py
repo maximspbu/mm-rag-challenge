@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
-from challenge import read_jsonl
+from course.challenge import read_jsonl
 
 
 def page_text(page: dict) -> str:

@@ -11,8 +11,7 @@ runs/*
 !runs/stats.json
 !runs/report_tables.md
 models/
-dist/
-kaggle_output*/
+runs/kaggle/
 *.egg-info/
 *.npz
 *.pt

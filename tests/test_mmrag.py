@@ -2,8 +2,8 @@ import math
 
 import numpy as np
 import pytest
-
 from evaluate import metrics as course_metrics
+
 from mmrag.channels.bm25 import BM25
 from mmrag.data import Corpus, page_chunks, page_text
 from mmrag.evaluation import evaluate, question_metrics

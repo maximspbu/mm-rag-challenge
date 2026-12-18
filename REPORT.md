@@ -54,7 +54,7 @@ score(p) = 1.0·z(ColQwen3) + 0.25·z(BGE) + 4·[страница явно на�
 ./scripts/get_data.sh && uv venv -p 3.12 && uv pip install -e ".[quant,dev]"
 python -m mmrag run --channels bm25,bge,tomoro --no-rerank   # только каналы финала, ~26 мин на T4
 python -m mmrag run                                          # все каналы и reranker (эксперименты), ~3,5 ч на 2×T4
-python evaluate.py runs/dev.jsonl && python submit.py --check
+python course/evaluate.py runs/dev.jsonl && python course/submit.py --check
 ```
 
 ## Эксперименты на dev
