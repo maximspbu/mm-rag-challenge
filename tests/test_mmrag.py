@@ -177,3 +177,26 @@ def test_methodology_feature_rules():
     texts = ["Results\n42% of adults", "Methods\nThe survey was conducted ... margin of sampling error ... landline"]
     assert methodology_page(texts) == 1
     assert methodology_page(["Methods of payment"]) is None
+
+
+def test_matryoshka_cut_and_st_alignment_on_cpu():
+    import torch
+
+    from mmrag.channels.visual import EVIEChannel
+    from mmrag.runtime import align_st_modules
+
+    ch = EVIEChannel.__new__(EVIEChannel)
+    e = ch._cut(torch.randn(7, 2048))
+    assert e.shape == (7, 512) and torch.allclose(e.norm(dim=-1), torch.ones(7), atol=1e-5)
+    assert align_st_modules(torch.nn.Sequential(torch.nn.Linear(2, 2), torch.nn.Linear(2, 2))) == 0
+
+
+def test_reranker_registry():
+    from mmrag.config import Config
+    from mmrag.rerank import NemotronReranker, Reranker, make_reranker
+
+    cfg = Config()
+    assert type(make_reranker("rerank", cfg, None)) is Reranker
+    big, small = make_reranker("nemo_rr8b", cfg, None), make_reranker("nemo_rr1b", cfg, None)
+    assert isinstance(big, NemotronReranker) and big.big and big.k == 12
+    assert not small.big and small.k == cfg.rerank_k

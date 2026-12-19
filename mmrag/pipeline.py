@@ -14,7 +14,7 @@ from .data import Corpus
 from .evaluation import evaluate, objective
 from .features import StructureFeatures
 from .fusion import Fuser, rank_pages
-from .rerank import Reranker
+from .rerank import make_reranker
 from .runtime import n_gpus
 from .store import ScoreStore
 from .tuning import coordinate_ascent, default_config, leave_one_doc_out
@@ -69,21 +69,26 @@ class Pipeline:
         for name in big:
             run(name, None)
 
-    def fuser(self, with_rerank: bool = True) -> Fuser:
+    def fuser(self, with_rerank: bool = True, rr_name: str | None = None) -> Fuser:
+        """rr_name — чьи оценки reranker'а подставить (по умолчанию первый из cfg.rerankers)."""
         scores = self.store.load_many(self.cfg.channels)
-        rerank = self.store.load("rerank") if with_rerank and self.store.has("rerank") else None
+        rr_name = rr_name or self.cfg.rerankers[0]
+        rerank = self.store.load(rr_name) if with_rerank and self.store.has(rr_name) else None
         return Fuser(scores, self.features, rerank)
 
+    def available_rerankers(self) -> list[str]:
+        return [n for n in self.cfg.rerankers if self.store.has(n)]
+
     # --- вторая стадия ---------------------------------------------------------------------------
-    def run_rerank(self, questions, first_cfg: dict, recompute: bool = False) -> None:
+    def run_rerank(self, questions, first_cfg: dict, name: str = "rerank", recompute: bool = False) -> None:
         qids = [q["question_id"] for q in questions]
-        same_first = self.store.stats.get("rerank", {}).get("first_stage_cfg") == first_cfg
-        if not recompute and same_first and self.store.has("rerank", qids):
+        same_first = self.store.stats.get(name, {}).get("first_stage_cfg") == first_cfg
+        if not recompute and same_first and self.store.has(name, qids):
             return
-        reranker = Reranker(self.cfg, self.corpus)
+        reranker = make_reranker(name, self.cfg, self.corpus)
         try:
             scores, stats = reranker.run(questions, self.fuser(with_rerank=False), first_cfg)
-            self.store.save("rerank", scores, stats)
+            self.store.save(name, scores, stats)
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             print(f"!!! reranker пропущен: {exc}", flush=True)
@@ -95,16 +100,17 @@ class Pipeline:
         """Кандидаты: равные веса / подобранные веса, без reranker'а / с ним. Подобранные оцениваются
         leave-one-document-out, чтобы не выигрывали за счёт подгонки под 40 вопросов dev."""
         dev = self.corpus.split("dev")
-        fuser = self.fuser()
-        channels = fuser.channels
-        has_rr = fuser.rerank is not None
         candidates = {}
-        for rr in ([False, True] if has_rr else [False]):
+        for rr_name in [None] + self.available_rerankers():
+            fuser = self.fuser(with_rerank=rr_name is not None, rr_name=rr_name)
+            channels, rr = fuser.channels, rr_name is not None
+            suffix = f" + {rr_name}" if rr else ""
             fixed = default_config(channels, rr)
-            candidates[f"равные веса{' + reranker' if rr else ''}"] = (fixed, evaluate(dev, fuser.rank(dev, fixed)))
             tuned = coordinate_ascent(fuser, dev, channels, rr)
-            candidates[f"подобранные веса{' + reranker' if rr else ''}"] = (
-                tuned, leave_one_doc_out(fuser, dev, channels, rr))
+            if rr:
+                fixed["rr_model"] = tuned["rr_model"] = rr_name
+            candidates[f"равные веса{suffix}"] = (fixed, evaluate(dev, fuser.rank(dev, fixed)))
+            candidates[f"подобранные веса{suffix}"] = (tuned, leave_one_doc_out(fuser, dev, channels, rr))
         for name, (cfg, res) in candidates.items():
             print(f"{name:32s} dev R@5={res['all']['recall@5']:.4f} (для подобранных — LODO) cfg={cfg}", flush=True)
         name = max(candidates, key=lambda n: objective(candidates[n][1]))
@@ -120,7 +126,7 @@ class Pipeline:
     # --- предсказания ----------------------------------------------------------------------------
     def predict(self, split: str, cfg: dict) -> dict[str, list[int]]:
         questions = self.corpus.split(split)
-        ranked = self.fuser(with_rerank=bool(cfg.get("rr"))).rank(questions, cfg)
+        ranked = self.fuser(with_rerank=bool(cfg.get("rr")), rr_name=cfg.get("rr_model")).rank(questions, cfg)
         rows = [{"question_id": q["question_id"], "page_ids": ranked[q["question_id"]]} for q in questions]
         validate(questions, rows, page_catalog(self.cfg.data / "pages.jsonl"))
         write_jsonl(self.cfg.out / f"{split}.jsonl", rows)
@@ -152,7 +158,8 @@ class Pipeline:
         print("готовые каналы:", available, flush=True)
         if self.cfg.rerank:
             first = self.first_stage_for_rerank(available)
-            self.run_rerank(questions, first)
+            for name in self.cfg.rerankers:
+                self.run_rerank(questions, first, name)
         chosen = self.select()
         self.predict("dev", chosen["cfg"])
         self.predict("test", chosen["cfg"])
@@ -166,5 +173,6 @@ class Pipeline:
         self.cfg.channels = tuple(c for c, w in cfg["w"].items() if w)
         self.run_channels(questions, reuse_index=True, recompute=recompute)
         if cfg.get("rr"):
-            self.run_rerank(questions, self.store.stats["rerank"]["first_stage_cfg"], recompute=recompute)
+            name = cfg.get("rr_model", "rerank")
+            self.run_rerank(questions, self.store.stats[name]["first_stage_cfg"], name, recompute=recompute)
         self.predict(split, cfg)

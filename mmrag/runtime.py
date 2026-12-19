@@ -90,11 +90,14 @@ def model_kwargs(big: bool = False, mode: str | None = None, gpu: int | None = N
     return device, kw
 
 
-def load_model(cls, model_id: str, big: bool = False, gpu: int | None = None, **extra):
-    """Загружает модель sentence-transformers. Для 8B пробует по очереди: авто-режим → 8 бит → 4 бита."""
+def load_model(cls, model_id: str, big: bool = False, gpu: int | None = None, overrides: dict | None = None,
+               **extra):
+    """Загружает модель sentence-transformers. Для 8B пробует по очереди: авто-режим → 8 бит → 4 бита.
+    overrides — поверх аргументов from_pretrained (например, {"dtype": torch.float32})."""
     last = None
     for mode in ([None, "8bit", "4bit"] if big and n_gpus() else [None]):
         device, kw = model_kwargs(big, mode, gpu)
+        kw.update(overrides or {})
         try:
             model = cls(model_id, device=None if "device_map" in kw else device, model_kwargs=kw, **extra)
             return model, device, {k: str(v) for k, v in kw.items()}
@@ -182,6 +185,39 @@ def pin_heads_to_input_device(model, target=None) -> int:
             module.register_forward_hook(lambda m, a, out: move(out))
             n += 1
     return n
+
+
+def _move(x, device):
+    import torch
+
+    if torch.is_tensor(x):
+        return x.to(device)
+    if isinstance(x, dict):
+        return {k: _move(v, device) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return type(x)(_move(v, device) for v in x)
+    return x
+
+
+def align_st_modules(model) -> int:
+    """Модель sentence-transformers, разложенная на несколько GPU: перед каждым модулем после трансформера
+    (Dense, Pooling, Normalize, MultiVectorMask) переносит его вход на устройство этого модуля.
+
+    Без этого голова EVIE-8B / Nemotron-Rerank-8B получает скрытые состояния с cuda:1, а её веса и маска
+    внимания лежат на cuda:0. Возвращает число модулей с хуками.
+    """
+    devices = {p.device for p in model.parameters() if p.device.type == "cuda"}
+    if len(devices) < 2:
+        return 0
+    first = next(p.device for p in model.parameters())
+    n = 0
+    for module in list(model._modules.values())[1:]:
+        params = list(module.parameters())
+        target = params[0].device if params else first
+        module.register_forward_pre_hook(lambda m, args, target=target: tuple(_move(a, target) for a in args))
+        n += 1
+    return n
+
 
 class Timer:
     """Секундомер с синхронизацией CUDA: время GPU-работы учитывается целиком."""

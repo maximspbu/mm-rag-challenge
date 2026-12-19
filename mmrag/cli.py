@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .config import DEFAULT_CHANNELS, Config
+from .config import DEFAULT_CHANNELS, DEFAULT_RERANKERS, Config
 
 
 def main(argv=None) -> None:
@@ -23,6 +23,8 @@ def main(argv=None) -> None:
     ap.add_argument("--channels", default=",".join(DEFAULT_CHANNELS))
     ap.add_argument("--no-rerank", action="store_true")
     ap.add_argument("--rerank-k", type=int, default=20)
+    ap.add_argument("--rerankers", default=",".join(DEFAULT_RERANKERS),
+                    help="reranker'ы через запятую: rerank (Qwen3-VL-8B), nemo_rr1b, nemo_rr8b")
     ap.add_argument("--force", default="", help="каналы через запятую, которые пересчитать")
     ap.add_argument("--split", choices=["dev", "test"], default="test")
     ap.add_argument("--recompute", action="store_true", help="search: заново закодировать вопросы (замер задержки)")
@@ -31,7 +33,7 @@ def main(argv=None) -> None:
 
     cfg = Config(root=a.root, out=a.root / a.out if not a.out.is_absolute() else a.out,
                  channels=tuple(c for c in a.channels.split(",") if c), rerank=not a.no_rerank,
-                 rerank_k=a.rerank_k, force=tuple(c for c in a.force.split(",") if c),
+                 rerank_k=a.rerank_k, rerankers=tuple(r for r in a.rerankers.split(",") if r), force=tuple(c for c in a.force.split(",") if c),
                  parallel_gpus=not a.no_parallel)
     from .pipeline import Pipeline
 

@@ -14,9 +14,15 @@ DEFAULT_MODELS = {
     "colqwen35": "athrael-soju/colqwen3.5-4.5B-v3",
     "tomoro8b": "TomoroAI/tomoro-colqwen3-embed-8b",
     "qwen3vl": "Qwen/Qwen3-VL-Embedding-8B",
+    "evie": "tencent/EVIE-4.5B",
+    "evie8b": "tencent/EVIE-8B",
     "rerank": "Qwen/Qwen3-VL-Reranker-8B",
+    "nemo_rr1b": "nvidia/Nemotron-3.5-Rerank-1B-BF16",
+    "nemo_rr8b": "nvidia/Nemotron-3.5-Rerank-8B-BF16",
 }
-DEFAULT_CHANNELS = ("bm25", "bge", "qwen3_text", "colqwen25", "tomoro", "colqwen35", "tomoro8b", "qwen3vl")
+DEFAULT_CHANNELS = ("bm25", "bge", "qwen3_text", "colqwen25", "tomoro", "colqwen35", "tomoro8b", "qwen3vl",
+                    "evie", "evie8b")
+DEFAULT_RERANKERS = ("rerank",)
 
 
 @dataclass
@@ -26,6 +32,7 @@ class Config:
     channels: tuple[str, ...] = DEFAULT_CHANNELS
     rerank: bool = True
     rerank_k: int = 20
+    rerankers: tuple[str, ...] = DEFAULT_RERANKERS  # первый — по умолчанию для поиска и отчёта
     vis_long_side: int = 1280  # страницы ~612x792 px — подтягиваем до 1280 по длинной стороне
     models: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_MODELS))
     force: tuple[str, ...] = ()  # каналы, которые пересчитать, даже если есть кэш

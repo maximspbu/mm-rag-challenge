@@ -1,9 +1,11 @@
-"""Вторая стадия: мультимодальный reranker Qwen3-VL-Reranker по парам (вопрос, картинка + OCR страницы)
-для top-K страниц первой стадии.
+"""Вторая стадия: мультимодальный reranker по парам (вопрос, картинка + OCR страницы) для top-K страниц первой стадии.
 
-Генерации нет: как в официальном скрипте модели, берётся скрытое состояние последнего токена и проецируется на
-разность строк lm_head для токенов «yes» и «no» — получается log-odds релевантности. Реализовано напрямую на
-transformers (у sentence-transformers 6.3 модель не загружается: в modules.json репозитория неверный путь к голове).
+* ``rerank`` — Qwen3-VL-Reranker-8B. Генерации нет: как в официальном скрипте модели, берётся скрытое состояние
+  последнего токена и проецируется на разность строк lm_head для токенов «yes» и «no» — log-odds релевантности.
+  Реализовано напрямую на transformers (у sentence-transformers 6.3 модель не загружается: в modules.json
+  репозитория неверный путь к голове).
+* ``nemo_rr1b``, ``nemo_rr8b`` — NVIDIA Nemotron-3.5-Rerank (кросс-энкодер с линейной головой, выдаёт логит
+  релевантности), через ``sentence_transformers.CrossEncoder`` по примеру из карточки модели.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import numpy as np
 from .config import Config
 from .data import Corpus, page_text
 from .fusion import Fuser, rank_pages
-from .runtime import Timer, gpu_peak_mib, gpu_reset, model_kwargs
+from .runtime import Timer, align_st_modules, gpu_peak_mib, gpu_reset, load_model, model_kwargs
 
 SYSTEM = ('Judge whether the Document meets the requirements based on the Query and the Instruct provided. '
           'Note that the answer can only be "yes" or "no".')
@@ -24,19 +26,32 @@ MAX_PIXELS = 1280 * IMAGE_FACTOR**2  # ≤1280 визуальных токено
 
 
 class Reranker:
+    """Qwen3-VL-Reranker; общий цикл run/score для всех reranker'ов."""
+
     ocr_words = 250
     batch_size = 2
 
-    def __init__(self, cfg: Config, corpus: Corpus):
-        self.cfg, self.corpus = cfg, corpus
+    def __init__(self, cfg: Config, corpus: Corpus, name: str = "rerank"):
+        self.cfg, self.corpus, self.name = cfg, corpus, name
         self.model = None
         self.device, self.load_info = "cpu", {}
+
+    @property
+    def model_id(self) -> str:
+        return self.cfg.model(self.name)
+
+    @property
+    def k(self) -> int:
+        return self.cfg.rerank_k
+
+    def doc_text(self, page: dict) -> str:
+        return " ".join(page_text(page).split()[: self.ocr_words])
 
     def load(self) -> None:
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
-        model_id = self.cfg.model("rerank")
+        model_id = self.model_id
         gpu_reset()
         last = None
         for mode in [None, "8bit", "4bit"]:
@@ -64,7 +79,7 @@ class Reranker:
 
     def messages(self, question: str, page: dict) -> list[dict]:
         image = self.corpus.image(page, self.cfg.vis_long_side)
-        doc_text = " ".join(page_text(page).split()[: self.ocr_words])
+        doc_text = self.doc_text(page)
         return [
             {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
             {"role": "user", "content": [
@@ -99,10 +114,10 @@ class Reranker:
         scores = {}
         for i, q in enumerate(questions, 1):
             with timer.lap():
-                scores[q["question_id"]] = self.score(q, rank_pages(fuser.first_stage(q, first_cfg), self.cfg.rerank_k))
+                scores[q["question_id"]] = self.score(q, rank_pages(fuser.first_stage(q, first_cfg), self.k))
             if i % 10 == 0:
-                print(f"rerank: {i}/{len(questions)}, {timer.total:.0f} s", flush=True)
-        stats = {"model": self.cfg.model("rerank"), "k": self.cfg.rerank_k, "search_s": timer.total,
+                print(f"{self.name}: {i}/{len(questions)}, {timer.total:.0f} s", flush=True)
+        stats = {"model": self.model_id, "k": self.k, "search_s": timer.total,
                  "p95_ms": timer.p95_ms, "queries": len(questions), "peak_vram_mib": gpu_peak_mib(),
                  "device": self.device, "load": self.load_info, "first_stage_cfg": first_cfg}
         return scores, stats
@@ -118,3 +133,53 @@ class Reranker:
     def close(self) -> None:
         self.model = self.backbone = None
         gpu_reset()
+
+
+class NemotronReranker(Reranker):
+    """Nemotron-3.5-Rerank через CrossEncoder: документ = картинка страницы + OCR (лучший режим в карточке)."""
+
+    def __init__(self, cfg: Config, corpus: Corpus, name: str):
+        super().__init__(cfg, corpus, name)
+        self.big = "8B" in self.model_id
+        self.fp32 = False
+
+    @property
+    def k(self) -> int:
+        return min(self.cfg.rerank_k, 12) if self.big else self.cfg.rerank_k  # 8B — ~2,5 с на пару на двух T4
+
+    def load(self) -> None:
+        import torch
+        from sentence_transformers import CrossEncoder
+
+        gpu_reset()
+        over = {"dtype": torch.float32} if self.fp32 else None
+        self.model, self.device, self.load_info = load_model(
+            CrossEncoder, self.model_id, big=self.big, gpu=None if self.big else 0, overrides=over,
+            trust_remote_code=True)
+        self.load_info["aligned_st_modules"] = str(align_st_modules(self.model))
+        self.torch = torch
+
+    def score_pairs(self, question: str, pages: list[dict]) -> list[float]:
+        docs = [{"image": self.corpus.image(p, self.cfg.vis_long_side), "text": self.doc_text(p) or "NULL"}
+                for p in pages]
+        with self.torch.inference_mode():
+            ranked = self.model.rank(question, docs, batch_size=self.batch_size)
+        out = [float("nan")] * len(docs)
+        for r in ranked:
+            out[r["corpus_id"]] = float(r["score"])
+        if not np.isfinite(out).all():
+            if self.big or self.fp32:
+                raise FloatingPointError(f"{self.name}: NaN/inf в оценках (fp16)")
+            print(f"{self.name}: NaN в fp16 — перезагрузка в fp32", flush=True)
+            self.fp32 = True
+            self.close()
+            self.load()
+            return self.score_pairs(question, pages)
+        return out
+
+
+RERANKERS = {"rerank": Reranker, "nemo_rr1b": NemotronReranker, "nemo_rr8b": NemotronReranker}
+
+
+def make_reranker(name: str, cfg: Config, corpus: Corpus) -> Reranker:
+    return RERANKERS[name](cfg, corpus, name)

@@ -3,6 +3,8 @@
 * ``colqwen25``, ``tomoro``, ``colqwen35`` — late interaction (ColPali-подход): эмбеддинг на каждый патч страницы и токен
   вопроса, оценка MaxSim. Модели: vidore/colqwen2.5-v0.2,
   TomoroAI/tomoro-colqwen3-embed-4b, athrael-soju/colqwen3.5-4.5B-v3; ``tomoro8b`` — TomoroAI/tomoro-colqwen3-embed-8b.
+* ``evie``, ``evie8b`` — tencent/EVIE-4.5B и EVIE-8B (ColQwen3.5, Matryoshka-голова 2048D): храним первые
+  ``dim`` измерений с перенормировкой, как в карточке модели.
 * ``qwen3vl`` — Qwen3-VL-Embedding: один вектор на страницу из картинки и OCR вместе.
 """
 
@@ -13,13 +15,21 @@ from pathlib import Path
 import numpy as np
 
 from ..data import page_text
-from ..runtime import align_mixed_dtypes, load_model, pin_heads_to_input_device
+from ..runtime import align_mixed_dtypes, align_st_modules, load_model, pin_heads_to_input_device
 from .base import Channel
 
 
 class MultiVectorChannel(Channel):
     index_suffix = ".pt"
     batch_size = 4
+    dim: int | None = None  # обрезка Matryoshka-эмбеддингов до первых dim измерений
+
+    def _cut(self, e):
+        if self.dim is None:
+            return e
+        import torch
+
+        return torch.nn.functional.normalize(e[..., : self.dim].float(), dim=-1)
 
     def load_model(self) -> None:
         from sentence_transformers import MultiVectorEncoder
@@ -29,6 +39,7 @@ class MultiVectorChannel(Channel):
         )
         self.load_info["mixed_dtype_modules"] = str(align_mixed_dtypes(self.model))
         self.load_info["pinned_heads"] = str(pin_heads_to_input_device(self.model))
+        self.load_info["aligned_st_modules"] = str(align_st_modules(self.model))
 
     def build_index(self) -> None:
         import torch
@@ -41,6 +52,7 @@ class MultiVectorChannel(Channel):
                 with torch.inference_mode():
                     out = self.model.encode_document(imgs, batch_size=self.batch_size)
                 for e in out:
+                    e = self._cut(e)
                     if not torch.isfinite(e).all():
                         raise FloatingPointError(f"NaN/inf в эмбеддинге страницы {doc} (переполнение fp16)")
                     embs.append(e.to("cpu", torch.float16))
@@ -61,7 +73,7 @@ class MultiVectorChannel(Channel):
         import torch
 
         with torch.inference_mode():
-            qe = self.model.encode_query([q["question"]])
+            qe = [self._cut(e) for e in self.model.encode_query([q["question"]])]
             ref = qe[0]
             de = [e.to(ref.device, ref.dtype) for e in self.index[q["doc_id"]]]
             return self.model.similarity(qe, de)[0].float().cpu().numpy()
@@ -82,6 +94,17 @@ class ColQwen35Channel(MultiVectorChannel):
 class Tomoro8BChannel(MultiVectorChannel):
     name = "tomoro8b"
     big = True
+
+
+class EVIEChannel(MultiVectorChannel):
+    name = "evie"
+    dim = 512  # ViDoRe V3: 65,90 против 66,02 у полных 2048D, индекс в 4 раза меньше
+
+
+class EVIE8BChannel(MultiVectorChannel):
+    name = "evie8b"
+    big = True
+    dim = 512
 
 
 class Qwen3VLChannel(Channel):
