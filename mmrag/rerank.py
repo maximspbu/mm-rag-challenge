@@ -157,6 +157,7 @@ class NemotronReranker(Reranker):
             CrossEncoder, self.model_id, big=self.big, gpu=None if self.big else 0, overrides=over,
             trust_remote_code=True)
         self.load_info["aligned_st_modules"] = str(align_st_modules(self.model))
+        self.load_info["patched_pooling"] = str(patch_split_pooling(self.model))
         self.torch = torch
 
     def score_pairs(self, question: str, pages: list[dict]) -> list[float]:
@@ -176,6 +177,40 @@ class NemotronReranker(Reranker):
             self.load()
             return self.score_pairs(question, pages)
         return out
+
+
+def patch_split_pooling(model) -> int:
+    """Nemotron-Rerank (model.py репозитория) усредняет скрытые состояния по attention_mask и умножает на голову
+    `score`. При раскладке на две T4 скрытые состояния, маска и голова оказываются на разных картах — переносим
+    маску и голову к скрытым состояниям. На одной карте ничего не меняем. Возвращает число пропатченных модулей."""
+    import types
+
+    import torch
+    from transformers.modeling_outputs import SequenceClassifierOutputWithPast
+
+    if len({p.device for p in model.parameters() if p.device.type == "cuda"}) < 2:
+        return 0
+
+    def forward(self, input_ids=None, attention_mask=None, pixel_values=None, image_sizes=None, position_ids=None,
+                **kwargs):
+        out = self.model(input_ids=input_ids, attention_mask=attention_mask, pixel_values=pixel_values,
+                         image_sizes=image_sizes, position_ids=position_ids, **kwargs)
+        hidden = out.last_hidden_state
+        mask = attention_mask.to(hidden.device)
+        pooled = hidden.masked_fill(~mask[..., None].bool(), 0).sum(1) / mask.sum(1)[:, None]
+        logits = torch.nn.functional.linear(pooled.float(), self.score.weight.to(hidden.device).float())
+        return SequenceClassifierOutputWithPast(logits=logits)
+
+    n = 0
+    for m in model.modules():
+        if type(m).__name__.endswith("ForSequenceClassification") and hasattr(m, "score") and hasattr(m, "model"):
+            bound = types.MethodType(forward, m)
+            if hasattr(m, "_old_forward"):  # обёртка accelerate при device_map
+                m._old_forward = bound
+            else:
+                m.forward = bound
+            n += 1
+    return n
 
 
 RERANKERS = {"rerank": Reranker, "nemo_rr1b": NemotronReranker, "nemo_rr8b": NemotronReranker}

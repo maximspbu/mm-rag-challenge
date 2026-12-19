@@ -200,3 +200,11 @@ def test_reranker_registry():
     big, small = make_reranker("nemo_rr8b", cfg, None), make_reranker("nemo_rr1b", cfg, None)
     assert isinstance(big, NemotronReranker) and big.big and big.k == 12
     assert not small.big and small.k == cfg.rerank_k
+
+
+def test_patch_split_pooling_noop_on_single_device():
+    import torch
+
+    from mmrag.rerank import patch_split_pooling
+
+    assert patch_split_pooling(torch.nn.Linear(2, 2)) == 0
