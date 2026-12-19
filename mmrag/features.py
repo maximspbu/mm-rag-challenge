@@ -7,6 +7,8 @@
 * ``sec`` — «Unit N», «Chapter N», «Section N», «Lesson N», «Module N», «Week N», «Part N» (и перечисления
   «units 4, 5, and 6»): страницы, где строка начинается с такого заголовка.
 * ``out`` — страницы вне диапазона «first N pages» (для штрафа).
+* ``meth`` — вопросы «how many <людей>» в документе-опросе: страница методологии (размер выборки нужен, чтобы
+  перевести проценты в число людей).
 """
 
 from __future__ import annotations
@@ -27,7 +29,27 @@ _CAPTION = {"figure": r"fig(?:ure)?\.?", "table": r"table"}
 _SECTION_KINDS = r"unit|chapter|section|lesson|module|week|part"
 _NUM_LIST = rf"(?:\d+|[a-z]+)(?:\s*(?:,\s*and|,|and|&|-|to)\s*(?:(?:{_SECTION_KINDS})s?\s+)?(?:\d+|[a-z]+))*"
 _SECTION_REF = re.compile(rf"\b({_SECTION_KINDS})s?\s+({_NUM_LIST})")
-FEATURES = ("pos", "ref", "cap", "sec", "out")
+_METHOD_HEADING = re.compile(r"^[^\n]{0,40}\b(?:methodology|methods)\s*$", re.I | re.M)
+_METHOD_CUES = re.compile(
+    r"margin of (?:sampling )?error|interviews? (?:were|was) (?:conducted|administered)|telephone interviews|"
+    r"response rate|landline|unweighted sample|nationally representative|survey was conducted|random[- ]digit", re.I)
+_PEOPLE = (r"adults|people|persons|individuals|respondents|interviewees|americans|seniors|voters|users|residents|"
+           r"citizens|latinos|hispanics|men|women")
+_HOW_MANY_PEOPLE = re.compile(rf"\bhow many\b[^?]*?\b(?:{_PEOPLE})\b", re.I)
+_NOT_SURVEY = re.compile(r"\b(?:in|on)\s+(?:the\s+)?(?:images?|photos?|pictures?|cover|logos?)\b", re.I)
+FEATURES = ("pos", "ref", "cap", "sec", "out", "meth")
+
+
+def methodology_page(texts: list[str], min_score: int = 4) -> int | None:
+    """Страница методологии опроса: заголовок «Methods/Methodology» (3 очка) + признаки описания выборки."""
+    scores = [3 * bool(_METHOD_HEADING.search(t)) + len(_METHOD_CUES.findall(t)) for t in texts]
+    best = max(range(len(texts)), key=lambda i: scores[i]) if texts else None
+    return best if best is not None and scores[best] >= min_score and _METHOD_CUES.search(texts[best]) else None
+
+
+def asks_people_count(question: str) -> bool:
+    """«How many US adults …», «How many 65+ age group people …» — но не «how many people in the images»."""
+    return bool(_HOW_MANY_PEOPLE.search(question)) and not _NOT_SURVEY.search(question)
 
 
 def printed_page_number(page: dict) -> int | None:
@@ -73,10 +95,12 @@ class StructureFeatures:
     def __init__(self, corpus: Corpus):
         self.corpus = corpus
         self.printed = {(p["doc_id"], p["page_id"]): printed_page_number(p) for p in corpus.pages}
-        self._cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        self.method_page = {doc: methodology_page([page_text(p) for p in pages])
+                            for doc, pages in corpus.doc_pages.items()}
+        self._cache: dict[str, dict[str, np.ndarray]] = {}
 
     def __call__(self, q: dict) -> dict[str, np.ndarray]:
-        """Признаки страниц документа вопроса: {"pos", "ref", "cap", "sec", "out"} → массивы длины n_pages."""
+        """Признаки страниц документа вопроса: {"pos", "ref", "cap", "sec", "out", "meth"} → массивы длины n_pages."""
         if q["question_id"] not in self._cache:
             self._cache[q["question_id"]] = self._compute(q)
         return self._cache[q["question_id"]]
@@ -112,4 +136,6 @@ class StructureFeatures:
             for i, t in enumerate(texts):
                 if heading.search(t):
                     f["sec"][i] = 1.0
+        if self.method_page[doc] is not None and asks_people_count(q["question"]):
+            f["meth"][self.method_page[doc]] = 1.0
         return f

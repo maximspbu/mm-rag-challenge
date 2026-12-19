@@ -8,6 +8,7 @@
      "cap": 0.0,  # бонус страницам с настоящей подписью «Figure N:» (а не упоминанием в тексте)
      "sec": 0.0,  # бонус страницам с заголовком «Unit/Chapter/Section N» из вопроса
      "cut": 0.0,  # штраф страницам вне «first N pages»
+     "meth": 0.0,  # бонус странице методологии для вопросов «how many <людей>» в опросах
      "nb": 0.0,   # доля оценки лучшего соседа (многостраничные ответы часто идут подряд)
      "rr": 2.0,   # вес reranker'а внутри top-K
      "rr_top5": False}  # reranker только переставляет top-5 первой стадии (состав и Recall@5 не меняются)
@@ -50,7 +51,7 @@ class Fuser:
         if s is None:
             raise ValueError(f"{qid}: нет ни одного канала из {list(cfg['w'])}")
         f = self.features(q)
-        for key in ("pos", "ref", "cap", "sec"):
+        for key in ("pos", "ref", "cap", "sec", "meth"):
             if cfg.get(key):
                 s = s + cfg[key] * f[key]
         if cfg.get("cut"):

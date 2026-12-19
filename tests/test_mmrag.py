@@ -165,3 +165,15 @@ def test_pin_heads_to_input_device_hooks_projection_only():
     assert pin_heads_to_input_device(model) == 0  # одна карта или CPU — ничего не трогаем
     assert pin_heads_to_input_device(model, target=torch.device("cpu")) == 1
     assert model(torch.ones(1, 4)).device.type == "cpu"
+
+
+def test_methodology_feature_rules():
+    from mmrag.features import asks_people_count, methodology_page
+
+    assert asks_people_count("According to the survey, how many US adults think it's acceptable ...?")
+    assert asks_people_count("How many U.S. adults express their opinions on if social media provides an accurate picture?")
+    assert not asks_people_count("How many people are there in the images on the cover?")
+    assert not asks_people_count("How many charts are shown in the first 10 pages?")
+    texts = ["Results\n42% of adults", "Methods\nThe survey was conducted ... margin of sampling error ... landline"]
+    assert methodology_page(texts) == 1
+    assert methodology_page(["Methods of payment"]) is None
